@@ -1,0 +1,940 @@
+--========================================================
+-- FRUIT AUTO FARM - SINGLE LOCAL SCRIPT
+-- FOR YOUR OWN ROBLOX STUDIO GAME
+--========================================================
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+
+--========================================================
+-- CONFIG
+--========================================================
+
+local CONFIG = {
+	QuestName = "BanditQuest",
+	EnemyName = "Bandit",
+
+	QuestDistance = 6,
+	FarmDistance = 7,
+
+	MoveSpeed = 110,
+	AttackDelay = 0.35,
+	SearchDelay = 0.4,
+
+	AutoQuest = true,
+	AutoEquip = true,
+	FaceEnemy = true,
+
+	CombatModes = {
+		"Melee",
+		"Sword",
+		"Blox Fruit"
+	}
+}
+
+--========================================================
+-- STATE
+--========================================================
+
+local farming = false
+local questActive = false
+local minimized = false
+
+local selectedCombat = "Melee"
+local currentTarget = nil
+
+--========================================================
+-- CHARACTER HELPERS
+--========================================================
+
+local function getCharacter()
+	return player.Character or player.CharacterAdded:Wait()
+end
+
+local function getHumanoid()
+	local character = getCharacter()
+	return character:FindFirstChildOfClass("Humanoid")
+end
+
+local function getRoot()
+	local character = getCharacter()
+	return character:FindFirstChild("HumanoidRootPart")
+end
+
+--========================================================
+-- UI
+--========================================================
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "FruitAutoFarm"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local main = Instance.new("Frame")
+main.Size = UDim2.fromOffset(380, 430)
+main.Position = UDim2.new(0, 20, 0.5, -215)
+main.BackgroundColor3 = Color3.fromRGB(23, 23, 30)
+main.BorderSizePixel = 0
+main.Parent = gui
+
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
+
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(255, 190, 50)
+stroke.Thickness = 1.5
+stroke.Parent = main
+
+--========================================================
+-- TITLE
+--========================================================
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -50, 0, 45)
+title.Position = UDim2.fromOffset(15, 0)
+title.BackgroundTransparency = 1
+title.Text = "🍊 FRUIT AUTO FARM"
+title.TextColor3 = Color3.fromRGB(255, 210, 60)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 20
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = main
+
+--========================================================
+-- MINIMIZE
+--========================================================
+
+local minimize = Instance.new("TextButton")
+minimize.Size = UDim2.fromOffset(35, 30)
+minimize.Position = UDim2.new(1, -43, 0, 8)
+minimize.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
+minimize.Text = "-"
+minimize.TextColor3 = Color3.new(1, 1, 1)
+minimize.Font = Enum.Font.GothamBold
+minimize.TextSize = 18
+minimize.Parent = main
+
+Instance.new("UICorner", minimize).CornerRadius = UDim.new(0, 7)
+
+--========================================================
+-- STATUS
+--========================================================
+
+local status = Instance.new("TextLabel")
+status.Position = UDim2.fromOffset(15, 50)
+status.Size = UDim2.new(1, -30, 0, 25)
+status.BackgroundTransparency = 1
+status.Text = "Status: Ready"
+status.TextColor3 = Color3.fromRGB(190, 190, 190)
+status.Font = Enum.Font.Gotham
+status.TextSize = 13
+status.TextXAlignment = Enum.TextXAlignment.Left
+status.Parent = main
+
+local questStatus = Instance.new("TextLabel")
+questStatus.Position = UDim2.fromOffset(15, 77)
+questStatus.Size = UDim2.new(1, -30, 0, 25)
+questStatus.BackgroundTransparency = 1
+questStatus.Text = "Quest: Not Active"
+questStatus.TextColor3 = Color3.new(1, 1, 1)
+questStatus.Font = Enum.Font.Gotham
+questStatus.TextSize = 14
+questStatus.TextXAlignment = Enum.TextXAlignment.Left
+questStatus.Parent = main
+
+local targetStatus = Instance.new("TextLabel")
+targetStatus.Position = UDim2.fromOffset(15, 102)
+targetStatus.Size = UDim2.new(1, -30, 0, 25)
+targetStatus.BackgroundTransparency = 1
+targetStatus.Text = "Target: None"
+targetStatus.TextColor3 = Color3.fromRGB(170, 170, 180)
+targetStatus.Font = Enum.Font.Gotham
+targetStatus.TextSize = 13
+targetStatus.TextXAlignment = Enum.TextXAlignment.Left
+targetStatus.Parent = main
+
+--========================================================
+-- COMBAT TITLE
+--========================================================
+
+local combatTitle = Instance.new("TextLabel")
+combatTitle.Position = UDim2.fromOffset(15, 135)
+combatTitle.Size = UDim2.new(1, -30, 0, 25)
+combatTitle.BackgroundTransparency = 1
+combatTitle.Text = "SELECT COMBAT"
+combatTitle.TextColor3 = Color3.fromRGB(255, 210, 60)
+combatTitle.Font = Enum.Font.GothamBold
+combatTitle.TextSize = 14
+combatTitle.TextXAlignment = Enum.TextXAlignment.Left
+combatTitle.Parent = main
+
+--========================================================
+-- COMBAT BUTTONS
+--========================================================
+
+local combatButtons = {}
+
+local function updateCombatButtons()
+	for name, button in pairs(combatButtons) do
+		if name == selectedCombat then
+			button.BackgroundColor3 = Color3.fromRGB(45, 160, 75)
+		else
+			button.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
+		end
+	end
+end
+
+local function createCombatButton(name, x)
+	local button = Instance.new("TextButton")
+
+	button.Position = UDim2.fromOffset(x, 165)
+	button.Size = UDim2.fromOffset(110, 38)
+
+	button.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
+	button.Text = name
+	button.TextColor3 = Color3.new(1, 1, 1)
+	button.Font = Enum.Font.GothamBold
+	button.TextSize = 12
+	button.Parent = main
+
+	Instance.new("UICorner", button).CornerRadius = UDim.new(0, 7)
+
+	combatButtons[name] = button
+
+	button.MouseButton1Click:Connect(function()
+		selectedCombat = name
+
+		status.Text = "Selected: " .. selectedCombat
+
+		updateCombatButtons()
+	end)
+end
+
+createCombatButton("Melee", 15)
+createCombatButton("Sword", 135)
+createCombatButton("Blox Fruit", 255)
+
+updateCombatButtons()
+
+--========================================================
+-- AUTO FARM BUTTON
+--========================================================
+
+local farmButton = Instance.new("TextButton")
+farmButton.Position = UDim2.fromOffset(15, 215)
+farmButton.Size = UDim2.new(1, -30, 0, 45)
+
+farmButton.BackgroundColor3 = Color3.fromRGB(170, 50, 50)
+farmButton.Text = "AUTO FARM: OFF"
+farmButton.TextColor3 = Color3.new(1, 1, 1)
+farmButton.Font = Enum.Font.GothamBold
+farmButton.TextSize = 16
+farmButton.Parent = main
+
+Instance.new("UICorner", farmButton).CornerRadius = UDim.new(0, 8)
+
+--========================================================
+-- QUEST BUTTON
+--========================================================
+
+local questButton = Instance.new("TextButton")
+questButton.Position = UDim2.fromOffset(15, 270)
+questButton.Size = UDim2.new(1, -30, 0, 38)
+
+questButton.BackgroundColor3 = Color3.fromRGB(50, 100, 180)
+questButton.Text = "GO TO QUEST"
+questButton.TextColor3 = Color3.new(1, 1, 1)
+questButton.Font = Enum.Font.GothamBold
+questButton.TextSize = 14
+questButton.Parent = main
+
+Instance.new("UICorner", questButton).CornerRadius = UDim.new(0, 7)
+
+--========================================================
+-- AUTO QUEST BUTTON
+--========================================================
+
+local autoQuestButton = Instance.new("TextButton")
+autoQuestButton.Position = UDim2.fromOffset(15, 318)
+autoQuestButton.Size = UDim2.new(0.5, -20, 0, 35)
+
+autoQuestButton.BackgroundColor3 = Color3.fromRGB(45, 160, 75)
+autoQuestButton.Text = "AUTO QUEST: ON"
+autoQuestButton.TextColor3 = Color3.new(1, 1, 1)
+autoQuestButton.Font = Enum.Font.GothamBold
+autoQuestButton.TextSize = 12
+autoQuestButton.Parent = main
+
+Instance.new("UICorner", autoQuestButton).CornerRadius = UDim.new(0, 7)
+
+--========================================================
+-- REJOIN/RESET TARGET BUTTON
+--========================================================
+
+local resetButton = Instance.new("TextButton")
+resetButton.Position = UDim2.new(0.5, 5, 0, 318)
+resetButton.Size = UDim2.new(0.5, -20, 0, 35)
+
+resetButton.BackgroundColor3 = Color3.fromRGB(80, 80, 90)
+resetButton.Text = "RESET TARGET"
+resetButton.TextColor3 = Color3.new(1, 1, 1)
+resetButton.Font = Enum.Font.GothamBold
+resetButton.TextSize = 12
+resetButton.Parent = main
+
+Instance.new("UICorner", resetButton).CornerRadius = UDim.new(0, 7)
+
+--========================================================
+-- INFO
+--========================================================
+
+local info = Instance.new("TextLabel")
+info.Position = UDim2.fromOffset(15, 365)
+info.Size = UDim2.new(1, -30, 0, 45)
+
+info.BackgroundTransparency = 1
+info.Text = "Quest → Bandit → Attack → Defeat → Repeat"
+info.TextColor3 = Color3.fromRGB(130, 130, 140)
+info.Font = Enum.Font.Gotham
+info.TextSize = 11
+info.TextXAlignment = Enum.TextXAlignment.Left
+info.Parent = main
+
+--========================================================
+-- DRAGGING
+--========================================================
+
+local dragging = false
+local dragStart
+local startPosition
+
+title.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+
+		dragging = true
+		dragStart = input.Position
+		startPosition = main.Position
+
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+			end
+		end)
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if not dragging then
+		return
+	end
+
+	if input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch then
+
+		local delta = input.Position - dragStart
+
+		main.Position = UDim2.new(
+			startPosition.X.Scale,
+			startPosition.X.Offset + delta.X,
+			startPosition.Y.Scale,
+			startPosition.Y.Offset + delta.Y
+		)
+	end
+end)
+
+--========================================================
+-- MINIMIZE
+--========================================================
+
+minimize.MouseButton1Click:Connect(function()
+
+	minimized = not minimized
+
+	if minimized then
+		main.Size = UDim2.fromOffset(380, 55)
+
+		for _, object in ipairs(main:GetChildren()) do
+			if object ~= title
+				and object ~= minimize
+				and object ~= stroke
+				and object:IsA("GuiObject") then
+
+				object.Visible = false
+			end
+		end
+
+		minimize.Text = "+"
+
+	else
+
+		main.Size = UDim2.fromOffset(380, 430)
+
+		for _, object in ipairs(main:GetChildren()) do
+			if object:IsA("GuiObject") then
+				object.Visible = true
+			end
+		end
+
+		minimize.Text = "-"
+	end
+end)
+
+--========================================================
+-- QUEST NPC
+--========================================================
+
+local function getQuestNPC()
+
+	local folder = workspace:FindFirstChild("QuestGivers")
+
+	if not folder then
+		return nil
+	end
+
+	return folder:FindFirstChild(CONFIG.QuestName)
+end
+
+local function getNPCPosition(npc)
+
+	if not npc then
+		return nil
+	end
+
+	if npc:IsA("BasePart") then
+		return npc.Position
+	end
+
+	if npc:IsA("Model") then
+
+		local root =
+			npc:FindFirstChild("HumanoidRootPart")
+			or npc.PrimaryPart
+
+		if root then
+			return root.Position
+		end
+	end
+
+	return nil
+end
+
+--========================================================
+-- MOVEMENT
+--========================================================
+
+local function moveTo(position)
+
+	local root = getRoot()
+
+	if not root then
+		return false
+	end
+
+	local distance =
+		(root.Position - position).Magnitude
+
+	if distance < 4 then
+		return true
+	end
+
+	local duration =
+		math.clamp(
+			distance / CONFIG.MoveSpeed,
+			0.15,
+			5
+		)
+
+	local tween =
+		TweenService:Create(
+			root,
+
+			TweenInfo.new(
+				duration,
+				Enum.EasingStyle.Linear
+			),
+
+			{
+				CFrame = CFrame.new(position)
+			}
+		)
+
+	tween:Play()
+	tween.Completed:Wait()
+
+	return true
+end
+
+--========================================================
+-- QUEST
+--========================================================
+
+local function acceptQuest()
+
+	local npc = getQuestNPC()
+
+	if not npc then
+		status.Text = "Quest NPC not found"
+		return false
+	end
+
+	local npcPosition = getNPCPosition(npc)
+
+	if not npcPosition then
+		status.Text = "Quest NPC position missing"
+		return false
+	end
+
+	status.Text = "Going to quest..."
+
+	moveTo(
+		npcPosition
+		+ Vector3.new(
+			0,
+			0,
+			CONFIG.QuestDistance
+		)
+	)
+
+	task.wait(0.25)
+
+	local prompt =
+		npc:FindFirstChildWhichIsA(
+			"ProximityPrompt",
+			true
+		)
+
+	if prompt then
+		pcall(function()
+			fireproximityprompt(prompt)
+		end)
+	end
+
+	questActive = true
+
+	questStatus.Text = "Quest: Bandit"
+	status.Text = "Quest accepted"
+
+	return true
+end
+
+--========================================================
+-- FIND ENEMY
+--========================================================
+
+local function findBandit()
+
+	local enemies =
+		workspace:FindFirstChild("Enemies")
+
+	if not enemies then
+		return nil
+	end
+
+	local root = getRoot()
+
+	if not root then
+		return nil
+	end
+
+	local nearest = nil
+	local nearestDistance = math.huge
+
+	for _, enemy in ipairs(enemies:GetChildren()) do
+
+		if enemy.Name == CONFIG.EnemyName then
+
+			local humanoid =
+				enemy:FindFirstChildOfClass("Humanoid")
+
+			local enemyRoot =
+				enemy:FindFirstChild("HumanoidRootPart")
+				or enemy.PrimaryPart
+
+			if humanoid
+				and enemyRoot
+				and humanoid.Health > 0 then
+
+				local distance =
+					(root.Position - enemyRoot.Position).Magnitude
+
+				if distance < nearestDistance then
+					nearestDistance = distance
+					nearest = enemy
+				end
+			end
+		end
+	end
+
+	return nearest
+end
+
+--========================================================
+-- EQUIP TOOL
+--========================================================
+
+local function equipTool()
+
+	if selectedCombat == "Melee" then
+		return true
+	end
+
+	local character = getCharacter()
+	local humanoid = getHumanoid()
+	local backpack = player:FindFirstChild("Backpack")
+
+	if not humanoid or not backpack then
+		return false
+	end
+
+	local tool =
+		character:FindFirstChild(selectedCombat)
+		or backpack:FindFirstChild(selectedCombat)
+
+	if not tool then
+		status.Text = "Missing: " .. selectedCombat
+		return false
+	end
+
+	if tool.Parent ~= character then
+		humanoid:EquipTool(tool)
+		task.wait(0.15)
+	end
+
+	return true
+end
+
+--========================================================
+-- ATTACK
+--========================================================
+
+local function attack()
+
+	if selectedCombat == "Melee" then
+
+		-- Your own game's melee system should expose
+		-- the actual attack through your combat system.
+		--
+		-- If your melee is implemented as a Tool,
+		-- rename it to "Melee" and this will work automatically.
+
+		local character = getCharacter()
+
+		local meleeTool =
+			character:FindFirstChild("Melee")
+			or player.Backpack:FindFirstChild("Melee")
+
+		if meleeTool then
+
+			local humanoid = getHumanoid()
+
+			if meleeTool.Parent ~= character then
+				humanoid:EquipTool(meleeTool)
+				task.wait(0.1)
+			end
+
+			pcall(function()
+				meleeTool:Activate()
+			end)
+
+			return true
+		end
+
+		status.Text = "Melee Tool not found"
+		return false
+	end
+
+	return equipTool()
+		and pcall(function()
+
+			local character = getCharacter()
+			local tool =
+				character:FindFirstChild(selectedCombat)
+
+			if tool then
+				tool:Activate()
+			end
+
+		end)
+end
+
+--========================================================
+-- POSITION AT ENEMY
+--========================================================
+
+local function positionAtEnemy(enemy)
+
+	local root = getRoot()
+
+	if not root or not enemy then
+		return false
+	end
+
+	local enemyRoot =
+		enemy:FindFirstChild("HumanoidRootPart")
+		or enemy.PrimaryPart
+
+	if not enemyRoot then
+		return false
+	end
+
+	local target =
+		enemyRoot.Position
+		+ Vector3.new(
+			0,
+			2,
+			CONFIG.FarmDistance
+		)
+
+	if CONFIG.FaceEnemy then
+
+		root.CFrame =
+			CFrame.lookAt(
+				target,
+				enemyRoot.Position
+			)
+
+	else
+
+		root.CFrame =
+			CFrame.new(target)
+
+	end
+
+	return true
+end
+
+--========================================================
+-- TARGET MONITOR
+--========================================================
+
+local function updateTarget()
+
+	if not currentTarget then
+		targetStatus.Text = "Target: None"
+		return
+	end
+
+	if not currentTarget.Parent then
+		currentTarget = nil
+		targetStatus.Text = "Target: None"
+		return
+	end
+
+	local humanoid =
+		currentTarget:FindFirstChildOfClass("Humanoid")
+
+	if not humanoid or humanoid.Health <= 0 then
+		currentTarget = nil
+		targetStatus.Text = "Target: None"
+		return
+	end
+
+	targetStatus.Text =
+		"Target: "
+		.. currentTarget.Name
+		.. " | HP: "
+		.. math.floor(humanoid.Health)
+end
+
+--========================================================
+-- FARM LOOP
+--========================================================
+
+local function startFarm()
+
+	if farming then
+		return
+	end
+
+	farming = true
+
+	farmButton.Text = "AUTO FARM: ON"
+	farmButton.BackgroundColor3 =
+		Color3.fromRGB(45, 160, 75)
+
+	task.spawn(function()
+
+		while farming do
+
+			if not questActive and CONFIG.AutoQuest then
+
+				status.Text = "Getting quest..."
+
+				acceptQuest()
+
+				task.wait(0.7)
+			end
+
+			if CONFIG.AutoEquip then
+				equipTool()
+			end
+
+			if not currentTarget then
+
+				status.Text =
+					"Searching for "
+					.. CONFIG.EnemyName
+					.. "..."
+
+				currentTarget = findBandit()
+
+				task.wait(CONFIG.SearchDelay)
+
+				continue
+			end
+
+			local enemy = currentTarget
+
+			local humanoid =
+				enemy:FindFirstChildOfClass("Humanoid")
+
+			local enemyRoot =
+				enemy:FindFirstChild("HumanoidRootPart")
+				or enemy.PrimaryPart
+
+			if not humanoid
+				or humanoid.Health <= 0
+				or not enemyRoot then
+
+				currentTarget = nil
+				task.wait(0.2)
+
+				continue
+			end
+
+			status.Text =
+				"Attacking "
+				.. enemy.Name
+				.. " with "
+				.. selectedCombat
+
+			positionAtEnemy(enemy)
+
+			attack()
+
+			task.wait(CONFIG.AttackDelay)
+
+		end
+
+	end)
+end
+
+local function stopFarm()
+
+	farming = false
+	currentTarget = nil
+
+	farmButton.Text = "AUTO FARM: OFF"
+	farmButton.BackgroundColor3 =
+		Color3.fromRGB(170, 50, 50)
+
+	status.Text = "Status: Stopped"
+	targetStatus.Text = "Target: None"
+end
+
+--========================================================
+-- BUTTON EVENTS
+--========================================================
+
+farmButton.MouseButton1Click:Connect(function()
+
+	if farming then
+		stopFarm()
+	else
+		startFarm()
+	end
+
+end)
+
+questButton.MouseButton1Click:Connect(function()
+	acceptQuest()
+end)
+
+autoQuestButton.MouseButton1Click:Connect(function()
+
+	CONFIG.AutoQuest =
+		not CONFIG.AutoQuest
+
+	if CONFIG.AutoQuest then
+
+		autoQuestButton.Text =
+			"AUTO QUEST: ON"
+
+		autoQuestButton.BackgroundColor3 =
+			Color3.fromRGB(45, 160, 75)
+
+	else
+
+		autoQuestButton.Text =
+			"AUTO QUEST: OFF"
+
+		autoQuestButton.BackgroundColor3 =
+			Color3.fromRGB(170, 50, 50)
+
+	end
+
+end)
+
+resetButton.MouseButton1Click:Connect(function()
+
+	currentTarget = nil
+
+	status.Text =
+		"Target reset"
+
+	targetStatus.Text =
+		"Target: None"
+
+end)
+
+--========================================================
+-- CHARACTER RESPAWN
+--========================================================
+
+player.CharacterAdded:Connect(function()
+
+	questActive = false
+	currentTarget = nil
+
+	questStatus.Text =
+		"Quest: Not Active"
+
+	targetStatus.Text =
+		"Target: None"
+
+	status.Text =
+		"Character respawned"
+
+	task.wait(1)
+
+	if farming and CONFIG.AutoQuest then
+		acceptQuest()
+	end
+
+end)
+
+--========================================================
+-- TARGET UI UPDATE
+--========================================================
+
+RunService.Heartbeat:Connect(function()
+
+	if farming then
+		updateTarget()
+	end
+
+end)
+
+--========================================================
+-- STARTUP
+--========================================================
+
+print("===================================")
+print("FRUIT AUTO FARM LOADED")
+print("Quest:", CONFIG.QuestName)
+print("Enemy:", CONFIG.EnemyName)
+print("===================================")
